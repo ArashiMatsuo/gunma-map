@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>群馬県 車両保有法人マップ</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Helvetica Neue', Arial, sans-serif; background: #f4f6f9; }
+  #header {
+    background: linear-gradient(135deg, #1a3a5c, #2e75b6);
+    color: white; padding: 14px 20px;
+    display: flex; align-items: center; gap: 16px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  }
+  #header h1 { font-size: 18px; font-weight: 700; }
+  #header p { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+  #controls {
+    background: white; padding: 10px 16px;
+    display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    border-bottom: 1px solid #ddd;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .filter-btn {
+    padding: 6px 14px; border-radius: 20px; border: 2px solid transparent;
+    cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.2s;
+  }
+  .filter-btn.all    { background: #1a3a5c; color: white; }
+  .filter-btn.bus    { background: #2e75b6; color: white; }
+  .filter-btn.taxi   { background: #2E7D32; color: white; }
+  .filter-btn.truck  { background: #BF360C; color: white; }
+  .filter-btn:not(.active) { opacity: 0.45; }
+  .filter-btn.active { opacity: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
+  #stats { margin-left: auto; font-size: 12px; color: #555; }
+  #map { height: calc(100vh - 112px); width: 100%; }
+
+  /* Info window */
+  .iw { font-family: Arial, sans-serif; min-width: 220px; max-width: 300px; }
+  .iw-header {
+    padding: 8px 12px; border-radius: 6px 6px 0 0;
+    color: white; font-weight: 700; font-size: 14px;
+  }
+  .iw-body { padding: 10px 12px; font-size: 12px; line-height: 1.7; }
+  .iw-row { display: flex; gap: 6px; }
+  .iw-label { color: #888; min-width: 56px; }
+  .iw-val { color: #222; font-weight: 500; }
+  .scale-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    font-size: 11px; font-weight: 700; color: white; margin-top: 4px;
+  }
+  .scale-large  { background: #c62828; }
+  .scale-medium { background: #e65100; }
+  .scale-small  { background: #558b2f; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div>
+    <h1>🗾 群馬県 車両多数保有 法人マップ</h1>
+    <p>バス会社 / タクシー会社 / トラック・運送会社 ― 全規模収録</p>
+  </div>
+</div>
+
+<div id="controls">
+  <button class="filter-btn all active"    onclick="filterMap('all')">🗺 すべて表示</button>
+  <button class="filter-btn bus active"    onclick="filterMap('bus')">🚌 バス</button>
+  <button class="filter-btn taxi active"   onclick="filterMap('taxi')">🚕 タクシー</button>
+  <button class="filter-btn truck active"  onclick="filterMap('truck')">🚛 トラック</button>
+  <div id="stats">表示中: <strong id="count">0</strong> 社</div>
+</div>
+
+<div id="map"></div>
+
+<script>
+const companies = [
+  // ===== バス =====
+  {name:"関越交通株式会社",cat:"bus",city:"渋川市",address:"渋川市中村字中島608-1",tel:"0279-20-1900",scale:"large",note:"路線・高速・観光バス＋タクシー兼業",lat:36.5676,lng:138.9964},
+  {name:"株式会社群馬バス",cat:"bus",city:"高崎市",address:"高崎市緑町3-2-3",tel:"027-388-1211",scale:"large",note:"108両（貸切33・乗合75）。4営業所",lat:36.3236,lng:139.0009},
+  {name:"群馬中央バス株式会社",cat:"bus",city:"前橋市",address:"前橋市小屋原町384-1",tel:"027-280-8607",scale:"medium",note:"路線・貸切・高速バス受託",lat:36.3677,lng:139.0501},
+  {name:"日本中央バス株式会社",cat:"bus",city:"前橋市",address:"前橋市下佐鳥町455",tel:"027-287-4433",scale:"large",note:"路線・高速・貸切の三事業",lat:36.3543,lng:139.0621},
+  {name:"日本中央交通株式会社",cat:"bus",city:"高崎市",address:"高崎市島野町1332",tel:"027-353-8866",scale:"large",note:"バス・タクシー兼業。高崎・前橋・渋川・富岡展開",lat:36.2946,lng:139.0245},
+  {name:"株式会社上信観光バス",cat:"bus",city:"高崎市",address:"高崎市芝塚町2033-1",tel:"027-325-5921",scale:"medium",note:"西毛地区。上信電鉄グループ",lat:36.3258,lng:139.0321},
+  {name:"永井運輸株式会社",cat:"bus",city:"前橋市",address:"前橋市南町3-21-8",tel:"0277-54-0054",scale:"medium",note:"バス・タクシー兼業。県央地区",lat:36.3900,lng:139.0635},
+  {name:"十王自動車株式会社",cat:"bus",city:"伊勢崎市",address:"伊勢崎市末広町173-2",tel:"0270-23-5244",scale:"medium",note:"バス・タクシー兼業。県央地区",lat:36.3112,lng:139.1968},
+  {name:"ジェイアールバス関東（長野原支店）",cat:"bus",city:"吾妻郡長野原町",address:"吾妻郡長野原町大字長野原44-1",tel:"0279-82-2028",scale:"large",note:"北毛地区。JRバス（本社東京）",lat:36.5467,lng:138.6310},
+  {name:"赤城観光自動車株式会社",cat:"bus",city:"みどり市",address:"みどり市大間々町大間々616",tel:"0277-72-2717",scale:"medium",note:"東毛地区",lat:36.4502,lng:139.2854},
+  {name:"館林観光バス株式会社",cat:"bus",city:"館林市",address:"館林市大手町7-10",tel:"0276-72-3388",scale:"medium",note:"東毛地区",lat:36.2441,lng:139.5419},
+  {name:"つゝじ観光バス株式会社",cat:"bus",city:"館林市",address:"館林市本町3-4-20",tel:"0276-72-7000",scale:"large",note:"タクシー47両も保有。東毛地区",lat:36.2455,lng:139.5408},
+  {name:"ローズクィーン交通株式会社",cat:"bus",city:"吾妻郡東吾妻町",address:"吾妻郡東吾妻町川戸196-1",tel:"0279-26-3171",scale:"medium",note:"北毛地区。吾妻・六合エリア",lat:36.5311,lng:138.8401},
+  {name:"株式会社ボルテックスアーク",cat:"bus",city:"安中市",address:"安中市下磯部987-1",tel:"027-381-1919",scale:"medium",note:"西毛地区",lat:36.3218,lng:138.8862},
+  {name:"高山運輸倉庫株式会社",cat:"bus",city:"吾妻郡高山村",address:"吾妻郡高山村大字中山5602",tel:"0279-63-2336",scale:"small",note:"北毛地区。倉庫業兼業",lat:36.5858,lng:138.9654},
+  {name:"株式会社老神観光バス",cat:"bus",city:"沼田市",address:"沼田市利根町老神578",tel:"0278-56-3222",scale:"medium",note:"北毛（利根沼田）地区",lat:36.6423,lng:139.1031},
+  {name:"朝日自動車株式会社（太田営業所）",cat:"bus",city:"太田市",address:"太田市下浜田町474-24",tel:"0276-48-3626",scale:"large",note:"東毛地区。埼玉系大手（本社東京）",lat:36.2820,lng:139.3476},
+  {name:"上信ハイヤー株式会社",cat:"bus",city:"高崎市",address:"高崎市江木町118-2",tel:"027-322-1212",scale:"medium",note:"タクシー事業も大規模兼業",lat:36.3285,lng:139.0128},
+  {name:"多野観光株式会社",cat:"bus",city:"高崎市（新町）",address:"高崎市新町1265-6",tel:"0274-42-1416",scale:"small",note:"西毛地区。貸切専業",lat:36.2254,lng:139.0785},
+  {name:"群馬コープ観光株式会社",cat:"bus",city:"高崎市",address:"高崎市菅谷町20-170",tel:"027-373-7890",scale:"small",note:"西毛地区。貸切専業",lat:36.3654,lng:138.9876},
+  {name:"ローランド観光バス株式会社",cat:"bus",city:"渋川市",address:"渋川市有馬1680-1",tel:"0279-23-2007",scale:"small",note:"北毛地区。貸切専業",lat:36.5698,lng:139.0012},
+  {name:"東観光バス株式会社",cat:"bus",city:"伊勢崎市",address:"伊勢崎市境上渕名1186",tel:"0270-76-5100",scale:"small",note:"県央地区",lat:36.2831,lng:139.2354},
+  {name:"グリーン観光株式会社",cat:"bus",city:"富岡市",address:"富岡市妙義町下高田315-1",tel:"0274-73-3333",scale:"small",note:"西毛地区",lat:36.2810,lng:138.8742},
+  {name:"なかい観光バス株式会社",cat:"bus",city:"富岡市",address:"富岡市上高瀬1280-4",tel:"0274-63-8639",scale:"small",note:"西毛地区",lat:36.2551,lng:139.0012},
+  {name:"株式会社老神観光バス",cat:"bus",city:"沼田市",address:"沼田市利根町老神578",tel:"0278-56-3222",scale:"medium",note:"北毛（利根沼田）地区",lat:36.6423,lng:139.1031},
+  {name:"有限会社北関東観光",cat:"bus",city:"邑楽郡邑楽町",address:"邑楽郡邑楽町篠塚1297-1",tel:"0276-88-2036",scale:"small",note:"東毛地区",lat:36.2238,lng:139.4812},
+  {name:"あさみ観光バス株式会社",cat:"bus",city:"太田市",address:"太田市矢場町3227-10",tel:"0284-64-9444",scale:"small",note:"東毛地区",lat:36.2731,lng:139.3765},
+  {name:"草津観光自動車株式会社",cat:"bus",city:"吾妻郡草津町",address:"吾妻郡草津町大字草津895-3",tel:"0279-88-2450",scale:"small",note:"北毛地区。草津温泉エリア",lat:36.6186,lng:138.5964},
+  {name:"株式会社大堰観光バス",cat:"bus",city:"邑楽郡千代田町",address:"邑楽郡千代田町上中森834-1",tel:"0276-86-8980",scale:"small",note:"東毛地区",lat:36.2154,lng:139.4254},
+  {name:"尾瀬紀行株式会社",cat:"bus",city:"利根郡片品村",address:"利根郡片品村鎌田4177-1",tel:"0278-25-8022",scale:"small",note:"北毛地区。尾瀬エリア",lat:36.8201,lng:139.1654},
+  // ===== タクシー =====
+  {name:"日本中央交通株式会社（高崎本社）",cat:"taxi",city:"高崎市",address:"高崎市島野町1332",tel:"027-353-8800",scale:"large",note:"群馬最大級185両。バス兼業",lat:36.2948,lng:139.0248},
+  {name:"上信ハイヤー株式会社（タクシー）",cat:"taxi",city:"高崎市",address:"高崎市江木町118-2",tel:"027-322-1212",scale:"large",note:"高崎・藤岡・富岡・安中・吉井に営業所",lat:36.3283,lng:139.0126},
+  {name:"アサカタクシー株式会社",cat:"taxi",city:"前橋市",address:"前橋市三俣町1-5-14",tel:"027-233-8181",scale:"large",note:"前橋最大級64両",lat:36.3895,lng:139.0624},
+  {name:"三山タクシー株式会社",cat:"taxi",city:"高崎市",address:"高崎市本町95-1",tel:"027-322-2427",scale:"large",note:"梅田交通グループ59両",lat:36.3248,lng:139.0091},
+  {name:"高崎第一交通株式会社",cat:"taxi",city:"高崎市",address:"高崎市芝塚町1842-2",tel:"027-325-5454",scale:"large",note:"第一交通グループ54両",lat:36.3264,lng:139.0314},
+  {name:"高崎駅構内自動車株式会社",cat:"taxi",city:"高崎市",address:"高崎市下和田町4-3-7",tel:"027-325-1515",scale:"large",note:"高崎・安中に営業所49両",lat:36.3241,lng:139.0082},
+  {name:"サクラ交通株式会社",cat:"taxi",city:"高崎市",address:"高崎市問屋町2-5-1",tel:"027-365-3105",scale:"large",note:"高崎エリア48両",lat:36.3016,lng:139.0051},
+  {name:"つつじ観光バス㈱（館林タクシーセンター）",cat:"taxi",city:"館林市",address:"館林市本町3-4-20",tel:"0276-75-3333",scale:"large",note:"タクシー47両＋バスで合計60台超",lat:36.2453,lng:139.5406},
+  {name:"株式会社矢島タクシー",cat:"taxi",city:"太田市",address:"太田市岩瀬川町541-1",tel:"0276-60-1212",scale:"medium",note:"タクシー37両＋バス事業",lat:36.2835,lng:139.3582},
+  {name:"沼田屋タクシー株式会社",cat:"taxi",city:"桐生市",address:"桐生市新宿3-4-45",tel:"0277-44-5242",scale:"medium",note:"31両。桐生・岩宿に営業所",lat:36.4117,lng:139.3308},
+  {name:"永井運輸株式会社（タクシー）",cat:"taxi",city:"前橋市",address:"前橋市南町3-21-8",tel:"027-221-4435",scale:"medium",note:"タクシー30両。バス兼業",lat:36.3898,lng:139.0633},
+  {name:"有限会社大光（平和タクシー）",cat:"taxi",city:"高崎市（新町）",address:"高崎市新町2154-5",tel:"0274-42-0016",scale:"medium",note:"高崎南部・新町エリア29両",lat:36.2258,lng:139.0788},
+  {name:"県都第一交通株式会社",cat:"taxi",city:"前橋市",address:"前橋市総社町2-4-4",tel:"027-251-4789",scale:"medium",note:"第一交通グループ25両",lat:36.3787,lng:139.0543},
+  {name:"群北第一交通株式会社",cat:"taxi",city:"渋川市",address:"渋川市渋川1830-45",tel:"0279-22-2247",scale:"medium",note:"第一交通グループ24両",lat:36.5682,lng:138.9958},
+  {name:"十王自動車株式会社（タクシー）",cat:"taxi",city:"伊勢崎市",address:"伊勢崎市末広町173-2",tel:"0270-23-5244",scale:"medium",note:"バス兼業24両",lat:36.3115,lng:139.1970},
+  {name:"東洋タクシー株式会社",cat:"taxi",city:"前橋市",address:"前橋市堤町701-5",tel:"027-264-1256",scale:"medium",note:"前橋エリア23両",lat:36.3851,lng:139.0742},
+  {name:"清水タクシー有限会社",cat:"taxi",city:"前橋市",address:"前橋市城東町5-654-13",tel:"027-243-4343",scale:"medium",note:"前橋エリア23両",lat:36.3862,lng:139.0694},
+  {name:"敷島タクシー有限会社",cat:"taxi",city:"前橋市",address:"前橋市敷島町240-1",tel:"027-231-1130",scale:"medium",note:"前橋エリア20両",lat:36.4012,lng:139.0489},
+  {name:"有限会社新和タクシー",cat:"taxi",city:"前橋市",address:"前橋市元総社町336-27",tel:"027-251-3111",scale:"medium",note:"前橋エリア20両",lat:36.3821,lng:139.0498},
+  {name:"榛名観光株式会社",cat:"taxi",city:"高崎市",address:"高崎市上並榎町1284-1",tel:"027-343-4141",scale:"medium",note:"高崎エリア20両",lat:36.3452,lng:139.0001},
+  {name:"伊勢崎タクシー株式会社",cat:"taxi",city:"伊勢崎市",address:"伊勢崎市本町1-14",tel:"0270-25-6755",scale:"medium",note:"伊勢崎エリア19両",lat:36.3108,lng:139.1962},
+  {name:"上信ハイヤー株式会社（富岡営業所）",cat:"taxi",city:"富岡市",address:"富岡市富岡1599-3",tel:"0274-62-2621",scale:"medium",note:"富岡エリア16両",lat:36.2546,lng:138.8914},
+  {name:"関越交通株式会社（沼田営業所）",cat:"taxi",city:"沼田市",address:"沼田市榛名町4258-1",tel:"0278-24-5151",scale:"medium",note:"バス兼業16両",lat:36.6487,lng:139.0445},
+  {name:"つばめタクシー株式会社",cat:"taxi",city:"伊勢崎市",address:"伊勢崎市大手町22-104",tel:"0270-25-2002",scale:"small",note:"伊勢崎エリア16両",lat:36.3105,lng:139.1958},
+  {name:"永島タクシー有限会社",cat:"taxi",city:"太田市",address:"太田市細谷町1220-1",tel:"0276-32-1012",scale:"small",note:"太田エリア15両",lat:36.2941,lng:139.3621},
+  {name:"尾島自動車株式会社",cat:"taxi",city:"太田市",address:"太田市新田反町町167-1",tel:"0276-20-8001",scale:"small",note:"太田・伊勢崎に複数営業所",lat:36.2851,lng:139.3125},
+  {name:"桐生合同自動車株式会社",cat:"taxi",city:"桐生市",address:"桐生市東5-5-35",tel:"0277-22-2881",scale:"medium",note:"桐生エリア17両",lat:36.4128,lng:139.3322},
+  {name:"桐生朝日自動車株式会社（タクシー）",cat:"taxi",city:"桐生市",address:"桐生市相生町2-712",tel:"0277-54-2420",scale:"small",note:"バス兼業10両",lat:36.4112,lng:139.3351},
+  {name:"浅白観光自動車株式会社",cat:"taxi",city:"吾妻郡中之条町",address:"吾妻郡中之条町大字伊勢町850-5",tel:"0279-75-2321",scale:"small",note:"吾妻エリア計21両",lat:36.5748,lng:138.7654},
+  {name:"草津観光自動車株式会社（タクシー）",cat:"taxi",city:"吾妻郡草津町",address:"吾妻郡草津町大字草津895-3",tel:"0279-88-2450",scale:"small",note:"草津温泉エリア計18両",lat:36.6188,lng:138.5966},
+  {name:"有限会社老神観光タクシー",cat:"taxi",city:"沼田市",address:"沼田市利根町老神578-1",tel:"0278-56-3311",scale:"small",note:"老神温泉エリア8両",lat:36.6425,lng:139.1033},
+  {name:"片品観光タクシー有限会社",cat:"taxi",city:"利根郡片品村",address:"利根郡片品村大字鎌田3952-9",tel:"0278-58-2041",scale:"small",note:"尾瀬・片品エリア8両",lat:36.8198,lng:139.1651},
+  {name:"尾瀬観光タクシー有限会社",cat:"taxi",city:"利根郡片品村",address:"利根郡片品村大字東小川2910-1",tel:"0278-58-3152",scale:"small",note:"尾瀬エリア6両",lat:36.8012,lng:139.1489},
+  {name:"有限会社藤岡タクシー",cat:"taxi",city:"藤岡市",address:"藤岡市藤岡398",tel:"0274-23-8000",scale:"small",note:"藤岡エリア11両",lat:36.2532,lng:139.0756},
+  {name:"安中タクシー株式会社",cat:"taxi",city:"安中市",address:"安中市安中3-12-13",tel:"027-381-0470",scale:"small",note:"安中エリア6両",lat:36.3254,lng:138.8932},
+  {name:"有限会社ジー・エス・ビータクシー",cat:"taxi",city:"伊勢崎市",address:"伊勢崎市赤堀鹿島町695-1",tel:"0270-62-5080",scale:"small",note:"伊勢崎西部7両",lat:36.3254,lng:139.1425},
+  // ===== トラック =====
+  {name:"ヤマト運輸株式会社（群馬）",cat:"truck",city:"高崎市ほか",address:"高崎市ほか（県内多数拠点）",tel:"0570-200-000",scale:"large",note:"宅急便。県内に多数センター・営業所",lat:36.3254,lng:139.0216},
+  {name:"佐川急便株式会社（群馬営業所）",cat:"truck",city:"高崎市",address:"高崎市萩原町屋敷間18",tel:"0570-010-919",scale:"large",note:"飛脚宅配便。県内複数拠点",lat:36.3421,lng:139.0354},
+  {name:"日本通運株式会社（群馬）",cat:"truck",city:"前橋市・高崎市 等",address:"前橋市・高崎市ほか（県内複数拠点）",tel:"027-234-1171",scale:"large",note:"総合物流。県内複数営業所・倉庫",lat:36.3765,lng:139.0621},
+  {name:"北関東輸送株式会社（ジェイグ北関東）",cat:"truck",city:"前橋市",address:"前橋市（本社）、高崎市（高崎営業所）",tel:"027-（要確認）",scale:"medium",note:"大型・中型トラック。食品・一般貨物",lat:36.3621,lng:139.0543},
+  {name:"東群運送株式会社",cat:"truck",city:"佐波郡玉村町",address:"佐波郡玉村町上福島731-3",tel:"027-（要確認）",scale:"medium",note:"70年超の老舗。群馬・北関東地場配送",lat:36.3012,lng:139.0654},
+  {name:"藤武運送株式会社",cat:"truck",city:"藤岡市",address:"藤岡市（本社）",tel:"0274-（要確認）",scale:"medium",note:"関東・東北を中心にBtoB物流",lat:36.2545,lng:139.0712},
+  {name:"前橋運輸株式会社",cat:"truck",city:"前橋市",address:"前橋市（本社）",tel:"027-（要確認）",scale:"medium",note:"運送・倉庫・基板実装の複合事業",lat:36.3681,lng:139.0589},
+  {name:"高崎陸送株式会社",cat:"truck",city:"高崎市",address:"高崎市（本社）",tel:"027-（要確認）",scale:"small",note:"自動車部品・精密機器輸送専門",lat:36.3215,lng:139.0187},
+  {name:"丸文運輸株式会社",cat:"truck",city:"高崎市",address:"高崎市下佐野町67-2",tel:"027-346-0007",scale:"medium",note:"高崎IC近郊。運送＋倉庫の2事業",lat:36.3121,lng:139.0023},
+  {name:"栄運輸株式会社",cat:"truck",city:"伊勢崎市",address:"伊勢崎市（本社）",tel:"0270-（要確認）",scale:"small",note:"伊勢崎IC近郊。食品・建材・部品等",lat:36.3065,lng:139.2012},
+  {name:"信正運輸株式会社",cat:"truck",city:"伊勢崎市",address:"伊勢崎市（本社）",tel:"0270-（要確認）",scale:"small",note:"ユニック車・トレーラー対応",lat:36.3154,lng:139.1854},
+  {name:"株式会社丸清荷役",cat:"truck",city:"太田市",address:"太田市（本社）",tel:"0276-（要確認）",scale:"small",note:"一般貨物・冷凍食品輸送。関東一円",lat:36.2912,lng:139.3754},
+  {name:"日本運輸株式会社（群馬営業所）",cat:"truck",city:"館林市",address:"館林市（群馬営業所）",tel:"0276-（要確認）",scale:"medium",note:"完成車（新車）輸送専門。館林ICエリア",lat:36.2381,lng:139.5312},
+];
+
+const CAT = {
+  bus:   { color: "#1565C0", label: "バス",      icon: "🚌" },
+  taxi:  { color: "#2E7D32", label: "タクシー",   icon: "🚕" },
+  truck: { color: "#BF360C", label: "トラック",   icon: "🚛" },
+};
+const SCALE_LABEL = { large:"大規模", medium:"中規模", small:"小規模" };
+const SCALE_COLOR = { large:"#c62828", medium:"#e65100", small:"#558b2f" };
+
+let map, markers = [], infoWindow;
+let activeFilters = new Set(["bus","taxi","truck"]);
+
+function initMap() {
+  map = new google.maps.Map(document.getElementById("map"), {
+    center: { lat: 36.39, lng: 139.06 },
+    zoom: 10,
+    mapTypeControl: true,
+    streetViewControl: false,
+    styles: [
+      { featureType:"poi", elementType:"labels", stylers:[{visibility:"off"}] }
+    ]
+  });
+  infoWindow = new google.maps.InfoWindow();
+
+  companies.forEach(c => {
+    const color = CAT[c.cat].color;
+    const scaleBadge = `<span class="scale-badge scale-${c.scale}">${SCALE_LABEL[c.scale]}</span>`;
+    const content = `
+      <div class="iw">
+        <div class="iw-header" style="background:${color}">
+          ${CAT[c.cat].icon} ${c.name}
+        </div>
+        <div class="iw-body">
+          <div class="iw-row"><span class="iw-label">所在地</span><span class="iw-val">${c.city}</span></div>
+          <div class="iw-row"><span class="iw-label">住所</span><span class="iw-val">${c.address}</span></div>
+          <div class="iw-row"><span class="iw-label">電話</span><span class="iw-val">${c.tel}</span></div>
+          <div class="iw-row"><span class="iw-label">業種</span><span class="iw-val">${CAT[c.cat].label}</span></div>
+          <div>${scaleBadge}</div>
+          <div style="margin-top:6px;color:#555;font-size:11px;">${c.note}</div>
+        </div>
+      </div>`;
+
+    const marker = new google.maps.Marker({
+      position: { lat: c.lat, lng: c.lng },
+      map,
+      title: c.name,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: c.scale === "large" ? 11 : c.scale === "medium" ? 8 : 6,
+        fillColor: color,
+        fillOpacity: 0.9,
+        strokeColor: "white",
+        strokeWeight: 2,
+      },
+      category: c.cat,
+    });
+
+    marker.addListener("click", () => {
+      infoWindow.setContent(content);
+      infoWindow.open(map, marker);
+    });
+
+    markers.push(marker);
+  });
+  updateCount();
+}
+
+function filterMap(cat) {
+  if (cat === "all") {
+    const allActive = activeFilters.size === 3;
+    if (allActive) {
+      activeFilters.clear();
+    } else {
+      activeFilters = new Set(["bus","taxi","truck"]);
+    }
+  } else {
+    if (activeFilters.has(cat)) {
+      activeFilters.delete(cat);
+    } else {
+      activeFilters.add(cat);
+    }
+  }
+
+  // Update buttons
+  document.querySelectorAll(".filter-btn").forEach(btn => {
+    const c = btn.classList[1];
+    if (c === "all") {
+      btn.classList.toggle("active", activeFilters.size === 3);
+    } else {
+      btn.classList.toggle("active", activeFilters.has(c));
+    }
+  });
+
+  markers.forEach(m => {
+    m.setVisible(activeFilters.has(m.category));
+  });
+  updateCount();
+}
+
+function updateCount() {
+  const n = markers.filter(m => m.getVisible()).length;
+  document.getElementById("count").textContent = n;
+}
+
+window.initMap = initMap;
+</script>
+
+<script async defer
+  src="https://maps.googleapis.com/maps/api/js?callback=initMap&language=ja">
+</script>
+
+<!-- APIキーなしの場合のフォールバック -->
+<script>
+window.addEventListener("load", () => {
+  setTimeout(() => {
+    const mapEl = document.getElementById("map");
+    if (mapEl.innerHTML.trim() === "" || mapEl.querySelector(".gm-err-container")) {
+      renderFallback();
+    }
+  }, 3000);
+});
+
+function renderFallback() {
+  const mapEl = document.getElementById("map");
+  const cats = {bus:"#1565C0", taxi:"#2E7D32", truck:"#BF360C"};
+  const catLabel = {bus:"🚌 バス", taxi:"🚕 タクシー", truck:"🚛 トラック"};
+  const scaleLabel = {large:"大規模", medium:"中規模", small:"小規模"};
+  const scaleColor = {large:"#c62828", medium:"#e65100", small:"#558b2f"};
+  
+  const grouped = {};
+  companies.forEach(c => {
+    if(!grouped[c.cat]) grouped[c.cat] = [];
+    grouped[c.cat].push(c);
+  });
+
+  let html = `<div style="padding:16px;background:#f9f9f9;height:100%;overflow-y:auto;">
+    <div style="background:#fff3cd;border:1px solid #ffc107;padding:12px 16px;border-radius:8px;margin-bottom:16px;font-size:13px;">
+      ⚠️ <strong>Google Maps APIキーが必要です。</strong>
+      このHTMLファイルをローカルで開くか、Google Maps APIキーを取得して
+      <code>&lt;script src="AIzaSyCjDOotf1oKqKG9biJm_VPyt-cH_vkAYRA"&gt;</code>
+      に差し替えると地図が表示されます。<br>
+      または下記のリストでご確認ください（企業名クリックでGoogleマップ検索可能）。
+    </div>`;
+
+  ["bus","taxi","truck"].forEach(cat => {
+    html += `<div style="margin-bottom:20px;">
+      <h3 style="background:${cats[cat]};color:white;padding:8px 14px;border-radius:6px;font-size:15px;">
+        ${catLabel[cat]}（${grouped[cat]?.length || 0}社）
+      </h3>
+      <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;">
+        <tr style="background:#eee;"><th style="padding:6px 8px;text-align:left;">会社名</th><th>所在地</th><th>電話番号</th><th>規模</th><th>備考</th></tr>`;
+    (grouped[cat]||[]).forEach((c,i) => {
+      const bg = i%2===0?"#fff":"#f9f9f9";
+      const q = encodeURIComponent(c.name + " " + c.city + " 群馬");
+      html += `<tr style="background:${bg};">
+        <td style="padding:6px 8px;"><a href="https://maps.google.com/?q=${q}" target="_blank" style="color:${cats[cat]};font-weight:600;">${c.name}</a></td>
+        <td style="padding:6px 8px;">${c.city}</td>
+        <td style="padding:6px 8px;">${c.tel}</td>
+        <td style="padding:6px 8px;"><span style="background:${scaleColor[c.scale]};color:white;padding:2px 7px;border-radius:10px;font-size:11px;">${scaleLabel[c.scale]}</span></td>
+        <td style="padding:6px 8px;color:#555;">${c.note}</td>
+      </tr>`;
+    });
+    html += `</table></div>`;
+  });
+  html += `</div>`;
+  mapEl.innerHTML = html;
+}
+</script>
+
+</body>
+</html>
